@@ -1,0 +1,1490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>MapNotes — Pin a Memory, Share a Song</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;0,600;0,900;1,300&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"/>
+<style>
+/* ═══════════════════════════════════════════════
+   DESIGN SYSTEM — Dark editorial aesthetic
+   Fonts: Fraunces (display) + DM Sans (body)
+   Palette: Near-black, warm cream, coral accent
+═══════════════════════════════════════════════ */
+:root {
+  --bg:        #111110;
+  --surface:   #1c1c1a;
+  --surface2:  #252523;
+  --border:    rgba(255,255,255,0.08);
+  --cream:     #f0ebe0;
+  --text:      #e8e3d8;
+  --muted:     #8a8578;
+  --coral:     #ff5c3a;
+  --coral-dim: rgba(255,92,58,0.15);
+  --gold:      #e8b84b;
+  --radius:    16px;
+  --shadow:    0 8px 40px rgba(0,0,0,0.5);
+  --nav-h:     58px;
+}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+
+body{
+  font-family:'DM Sans',sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  display:flex;
+  flex-direction:column;
+}
+
+/* ─── Scrollbar ─── */
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+
+/* ═══════════════════════════════════════════════
+   NAV
+═══════════════════════════════════════════════ */
+nav{
+  height:var(--nav-h);
+  background:var(--bg);
+  border-bottom:1px solid var(--border);
+  display:flex;
+  align-items:center;
+  padding:0 16px;
+  gap:12px;
+  flex-shrink:0;
+  z-index:1100;
+  position:relative;
+}
+
+.logo{
+  font-family:'Fraunces',serif;
+  font-weight:900;
+  font-size:1.35rem;
+  letter-spacing:-0.03em;
+  color:var(--cream);
+  white-space:nowrap;
+  flex-shrink:0;
+}
+.logo em{color:var(--coral);font-style:normal}
+
+/* ─── Search bar ─── */
+.search-wrap{
+  flex:1;
+  position:relative;
+  max-width:480px;
+}
+.search-inner{
+  display:flex;
+  align-items:center;
+  background:var(--surface);
+  border:1.5px solid var(--border);
+  border-radius:999px;
+  transition:border-color .2s,box-shadow .2s;
+  overflow:hidden;
+}
+.search-inner:focus-within{
+  border-color:var(--coral);
+  box-shadow:0 0 0 3px var(--coral-dim);
+}
+.search-inner svg{width:16px;height:16px;fill:var(--muted);margin:0 10px 0 14px;flex-shrink:0}
+#searchInput{
+  flex:1;
+  background:transparent;
+  border:none;
+  font-family:'DM Sans',sans-serif;
+  font-size:.85rem;
+  color:var(--text);
+  padding:9px 0;
+  outline:none;
+}
+#searchInput::placeholder{color:var(--muted)}
+.search-clear{background:none;border:none;color:var(--muted);cursor:pointer;padding:0 10px;font-size:1rem;display:none;line-height:1;transition:color .15s}
+.search-clear:hover{color:var(--coral)}
+.search-clear.show{display:block}
+.search-go{background:var(--coral);border:none;color:#fff;font-family:'DM Sans',sans-serif;font-weight:600;font-size:.8rem;padding:9px 16px;cursor:pointer;transition:opacity .15s;flex-shrink:0}
+.search-go:hover{opacity:.85}
+.search-go:disabled{opacity:.5;cursor:not-allowed}
+
+/* Dropdown */
+.search-dropdown{
+  display:none;
+  position:absolute;
+  top:calc(100% + 6px);
+  left:0;right:0;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:14px;
+  box-shadow:var(--shadow);
+  overflow:hidden;
+  max-height:280px;
+  overflow-y:auto;
+  z-index:2000;
+}
+.search-dropdown.open{display:block;animation:slideDown .15s ease}
+@keyframes slideDown{from{opacity:0;transform:translateY(-6px)}}
+
+.s-item{
+  display:flex;align-items:flex-start;gap:10px;
+  padding:11px 14px;cursor:pointer;
+  border-bottom:1px solid var(--border);
+  transition:background .1s;
+}
+.s-item:last-child{border-bottom:none}
+.s-item:hover,.s-item.hi{background:var(--surface2)}
+.s-item-icon{font-size:.95rem;flex-shrink:0;margin-top:1px}
+.s-item-name{font-weight:500;font-size:.82rem;color:var(--text);line-height:1.3}
+.s-item-sub{font-size:.68rem;color:var(--muted);margin-top:2px;line-height:1.4}
+.s-empty{padding:14px;text-align:center;font-size:.78rem;color:var(--muted);font-style:italic}
+.s-loading{padding:14px;text-align:center;font-size:.78rem;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:8px}
+
+/* ─── Nav right ─── */
+.nav-right{display:flex;align-items:center;gap:8px;flex-shrink:0}
+
+.btn-ghost{
+  background:transparent;border:1.5px solid var(--border);
+  color:var(--text);font-family:'DM Sans',sans-serif;font-weight:500;
+  font-size:.78rem;padding:6px 14px;border-radius:999px;cursor:pointer;
+  white-space:nowrap;transition:border-color .2s,background .2s;
+}
+.btn-ghost:hover{border-color:var(--coral);background:var(--coral-dim)}
+
+.btn-coral{
+  background:var(--coral);border:none;
+  color:#fff;font-family:'DM Sans',sans-serif;font-weight:600;
+  font-size:.78rem;padding:7px 16px;border-radius:999px;cursor:pointer;
+  white-space:nowrap;transition:opacity .2s;
+}
+.btn-coral:hover{opacity:.85}
+
+.avatar-btn{
+  width:34px;height:34px;border-radius:50%;overflow:hidden;
+  border:2px solid var(--border);cursor:pointer;
+  transition:border-color .2s;flex-shrink:0;
+}
+.avatar-btn:hover{border-color:var(--coral)}
+.avatar-btn img{width:100%;height:100%;object-fit:cover}
+
+.user-menu{position:relative}
+.user-dropdown{
+  display:none;position:absolute;top:calc(100% + 8px);right:0;
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:12px;box-shadow:var(--shadow);
+  min-width:180px;overflow:hidden;z-index:2500;
+}
+.user-dropdown.open{display:block;animation:slideDown .15s ease}
+.u-info{padding:12px 14px;border-bottom:1px solid var(--border)}
+.u-name{font-weight:600;font-size:.85rem;color:var(--text)}
+.u-email{font-size:.7rem;color:var(--muted);margin-top:2px}
+.u-item{display:flex;align-items:center;gap:8px;padding:10px 14px;cursor:pointer;font-size:.82rem;color:var(--text);transition:background .1s;border:none;background:transparent;width:100%;font-family:'DM Sans',sans-serif}
+.u-item:hover{background:var(--surface2)}
+.u-item.danger{color:#ff6b6b}
+
+/* ═══════════════════════════════════════════════
+   MAP
+═══════════════════════════════════════════════ */
+#map{
+  flex:1;
+  cursor:crosshair;
+  background:var(--bg);
+}
+
+/* Hint pill */
+.map-hint{
+  position:absolute;
+  bottom:24px;left:50%;transform:translateX(-50%);
+  background:var(--bg);color:var(--text);
+  border:1px solid var(--border);
+  padding:8px 18px;border-radius:999px;
+  font-size:.72rem;letter-spacing:.04em;
+  pointer-events:none;z-index:800;
+  white-space:nowrap;
+  animation:fadeUp .5s ease;
+}
+@keyframes fadeUp{from{opacity:0;transform:translateX(-50%) translateY(8px)}}
+
+/* Search location pulse */
+.search-pulse{
+  width:20px;height:20px;border-radius:50%;
+  background:var(--coral);border:3px solid #fff;
+  box-shadow:0 0 0 0 rgba(255,92,58,.4);
+  animation:pulse 1.8s ease infinite;
+}
+@keyframes pulse{
+  0%,100%{box-shadow:0 0 0 0 rgba(255,92,58,.4)}
+  50%{box-shadow:0 0 0 12px rgba(255,92,58,0)}
+}
+
+/* Custom cluster */
+.marker-cluster-small,.marker-cluster-medium,.marker-cluster-large{
+  background:rgba(255,92,58,.2)!important;
+  border:2px solid var(--coral)!important;
+}
+.marker-cluster-small div,.marker-cluster-medium div,.marker-cluster-large div{
+  background:var(--coral)!important;
+  color:#fff!important;
+  font-family:'DM Sans',sans-serif!important;
+  font-weight:700!important;
+}
+
+/* ═══════════════════════════════════════════════
+   LEAFLET POPUP OVERRIDE
+═══════════════════════════════════════════════ */
+.leaflet-popup-content-wrapper{
+  background:var(--surface)!important;
+  border:1px solid var(--border)!important;
+  border-radius:var(--radius)!important;
+  box-shadow:var(--shadow)!important;
+  padding:0!important;overflow:hidden;
+  max-width:300px;
+  font-family:'DM Sans',sans-serif!important;
+}
+.leaflet-popup-content{margin:0!important;width:100%!important;color:var(--text)!important}
+.leaflet-popup-tip-container{display:none}
+.leaflet-popup-close-button{color:var(--muted)!important;right:10px!important;top:10px!important;font-size:1.1rem!important;z-index:10}
+
+/* Popup inner */
+.pop{font-family:'DM Sans',sans-serif}
+.pop-head{
+  display:flex;align-items:center;gap:10px;
+  padding:14px 14px 10px;
+  border-bottom:1px solid var(--border);
+}
+.pop-avatar{
+  width:42px;height:42px;border-radius:50%;
+  object-fit:cover;flex-shrink:0;
+  border:2px solid var(--coral);
+}
+.pop-user{font-weight:600;font-size:.85rem;color:var(--text)}
+.pop-addr{font-size:.67rem;color:var(--muted);margin-top:3px;line-height:1.4}
+
+.pop-note{
+  padding:12px 14px;
+  font-size:.82rem;line-height:1.6;
+  color:var(--text);
+  border-bottom:1px solid var(--border);
+}
+
+.pop-song{padding:10px 14px;background:var(--surface2)}
+.pop-song-label{font-size:.65rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.pop-song-title{font-size:.78rem;font-weight:500;color:var(--text);margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pop-yt-frame{width:100%;height:140px;border:none;border-radius:8px;display:block}
+.pop-audio{width:100%;height:32px;accent-color:var(--coral)}
+.pop-no-song{font-size:.72rem;color:var(--muted);font-style:italic}
+
+.pop-actions{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:8px 14px;
+  border-top:1px solid var(--border);
+}
+.pop-like{
+  display:flex;align-items:center;gap:5px;
+  background:none;border:none;color:var(--muted);
+  font-family:'DM Sans',sans-serif;font-size:.78rem;
+  cursor:pointer;padding:4px 8px;border-radius:8px;
+  transition:color .15s,background .15s;
+}
+.pop-like:hover{color:var(--coral);background:var(--coral-dim)}
+.pop-like.liked{color:var(--coral)}
+.pop-like-heart{font-size:1rem}
+
+.pop-delete{
+  background:none;border:none;color:var(--muted);
+  font-size:.72rem;cursor:pointer;padding:4px 8px;
+  border-radius:8px;transition:color .15s,background .15s;
+  font-family:'DM Sans',sans-serif;
+}
+.pop-delete:hover{color:#ff6b6b;background:rgba(255,107,107,.1)}
+
+/* ═══════════════════════════════════════════════
+   MODALS
+═══════════════════════════════════════════════ */
+.overlay{
+  display:none;position:fixed;inset:0;
+  background:rgba(0,0,0,.75);
+  z-index:3000;align-items:center;justify-content:center;
+  padding:16px;backdrop-filter:blur(6px);
+}
+.overlay.open{display:flex;animation:fadeIn .2s ease}
+@keyframes fadeIn{from{opacity:0}}
+
+.modal{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow);
+  width:100%;max-width:480px;
+  overflow:hidden;
+  animation:slideUp .2s ease;
+}
+.modal.sm{max-width:400px}
+@keyframes slideUp{from{transform:translateY(16px);opacity:0}}
+
+.modal-head{
+  background:var(--bg);
+  padding:18px 20px;
+  display:flex;align-items:flex-start;justify-content:space-between;
+  border-bottom:1px solid var(--border);
+}
+.modal-head h2{
+  font-family:'Fraunces',serif;font-weight:600;
+  font-size:1.15rem;color:var(--cream);letter-spacing:-.02em;
+}
+.modal-head .sub{font-size:.72rem;color:var(--muted);margin-top:3px}
+.modal-close{
+  background:none;border:none;color:var(--muted);
+  font-size:1.3rem;cursor:pointer;padding:0 4px;
+  line-height:1;transition:color .15s;flex-shrink:0;margin-top:-2px;
+}
+.modal-close:hover{color:var(--coral)}
+
+.modal-body{padding:20px;display:flex;flex-direction:column;gap:16px}
+
+/* ─── Form controls ─── */
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{
+  font-size:.71rem;font-weight:600;
+  letter-spacing:.06em;text-transform:uppercase;
+  color:var(--muted);
+}
+.field input,.field textarea{
+  width:100%;padding:10px 14px;
+  background:var(--surface2);
+  border:1.5px solid var(--border);
+  border-radius:10px;
+  font-family:'DM Sans',sans-serif;font-size:.85rem;
+  color:var(--text);outline:none;
+  transition:border-color .2s,box-shadow .2s;
+}
+.field input:focus,.field textarea:focus{
+  border-color:var(--coral);
+  box-shadow:0 0 0 3px var(--coral-dim);
+}
+.field input::placeholder,.field textarea::placeholder{color:var(--muted)}
+.field textarea{resize:vertical;min-height:80px;max-height:130px;line-height:1.55}
+
+.word-count{
+  text-align:right;font-size:.68rem;color:var(--muted);margin-top:-4px;
+}
+.word-count.over{color:var(--coral)}
+
+.field-error{font-size:.72rem;color:#ff6b6b;display:none}
+.field-error.show{display:block}
+
+/* ─── Tabs (login/register) ─── */
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--border);margin:-20px -20px 0}
+.tab{
+  flex:1;padding:14px;text-align:center;
+  font-size:.83rem;font-weight:600;color:var(--muted);
+  cursor:pointer;border-bottom:2px solid transparent;
+  transition:color .2s,border-color .2s;
+  background:none;border-top:none;border-left:none;border-right:none;
+  font-family:'DM Sans',sans-serif;
+}
+.tab.active{color:var(--coral);border-bottom-color:var(--coral)}
+
+/* ─── Avatar upload preview ─── */
+.avatar-upload-wrap{
+  display:flex;align-items:center;gap:14px;
+}
+.avatar-preview{
+  width:60px;height:60px;border-radius:50%;
+  object-fit:cover;border:2px solid var(--border);flex-shrink:0;
+}
+.avatar-upload-btn{
+  background:var(--surface2);border:1.5px dashed var(--border);
+  color:var(--text);font-family:'DM Sans',sans-serif;
+  font-size:.78rem;padding:8px 16px;border-radius:8px;
+  cursor:pointer;transition:border-color .2s,background .2s;
+}
+.avatar-upload-btn:hover{border-color:var(--coral);background:var(--coral-dim)}
+#avatarFileInput{display:none}
+
+/* ─── Buttons ─── */
+.btn{
+  width:100%;padding:12px;border:none;border-radius:10px;
+  font-family:'DM Sans',sans-serif;font-weight:600;font-size:.9rem;
+  cursor:pointer;transition:opacity .15s,transform .1s;
+}
+.btn:active{transform:scale(.98)}
+.btn-primary{background:var(--coral);color:#fff}
+.btn-primary:hover{opacity:.88}
+.btn-primary:disabled{opacity:.45;cursor:not-allowed}
+
+.btn-row{display:flex;gap:10px}
+.btn-row .btn{flex:1}
+.btn-outline{background:transparent;border:1.5px solid var(--border);color:var(--text)}
+.btn-outline:hover{border-color:var(--coral);background:var(--coral-dim)}
+
+/* ─── Song search inside modal ─── */
+.song-tabs{display:flex;gap:0;margin-bottom:4px}
+.song-tab{
+  flex:1;padding:9px;text-align:center;
+  font-size:.78rem;font-weight:500;color:var(--muted);
+  cursor:pointer;border-bottom:2px solid transparent;
+  transition:color .2s,border-color .2s;
+  background:none;border-top:none;border-left:none;border-right:none;
+  font-family:'DM Sans',sans-serif;
+}
+.song-tab.active{color:var(--coral);border-bottom-color:var(--coral)}
+
+.song-search-bar{
+  display:flex;gap:8px;margin-bottom:2px;
+}
+.song-search-bar input{
+  flex:1;padding:9px 12px;
+  background:var(--surface2);border:1.5px solid var(--border);
+  border-radius:8px;font-family:'DM Sans',sans-serif;font-size:.82rem;
+  color:var(--text);outline:none;transition:border-color .2s;
+}
+.song-search-bar input:focus{border-color:var(--coral)}
+.song-search-bar input::placeholder{color:var(--muted)}
+.song-search-bar button{
+  background:var(--coral);border:none;color:#fff;
+  border-radius:8px;padding:0 14px;font-size:.8rem;font-weight:600;
+  cursor:pointer;font-family:'DM Sans',sans-serif;
+  transition:opacity .15s;
+}
+.song-search-bar button:hover{opacity:.85}
+
+.song-results{
+  max-height:200px;overflow-y:auto;
+  border:1px solid var(--border);border-radius:10px;overflow:hidden;
+}
+.song-item{
+  display:flex;align-items:center;gap:10px;
+  padding:9px 12px;cursor:pointer;
+  border-bottom:1px solid var(--border);
+  transition:background .1s;
+}
+.song-item:last-child{border-bottom:none}
+.song-item:hover,.song-item.selected{background:var(--coral-dim)}
+.song-item.selected{border-left:3px solid var(--coral)}
+.song-thumb{width:40px;height:30px;border-radius:5px;object-fit:cover;flex-shrink:0}
+.song-info-text{flex:1;min-width:0}
+.song-title{font-size:.78rem;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song-channel{font-size:.65rem;color:var(--muted);margin-top:2px}
+.song-check{color:var(--coral);font-size:1rem;flex-shrink:0}
+
+.selected-song-preview{
+  display:flex;align-items:center;gap:10px;
+  background:var(--surface2);border:1px solid var(--coral);
+  border-radius:10px;padding:8px 12px;
+}
+.selected-song-preview img{width:36px;height:27px;border-radius:4px;object-fit:cover;flex-shrink:0}
+.selected-song-text{flex:1;min-width:0}
+.selected-song-name{font-size:.78rem;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.selected-song-sub{font-size:.65rem;color:var(--muted)}
+.selected-song-remove{background:none;border:none;color:var(--muted);cursor:pointer;font-size:.9rem;transition:color .15s}
+.selected-song-remove:hover{color:#ff6b6b}
+
+/* ─── Coords display ─── */
+.coords-badge{
+  font-size:.68rem;color:var(--muted);
+  background:var(--surface2);padding:4px 10px;border-radius:6px;
+  font-family:'DM Mono',monospace;display:inline-block;
+}
+
+/* ═══════════════════════════════════════════════
+   SPINNER & TOAST
+═══════════════════════════════════════════════ */
+.spin{
+  display:inline-block;width:13px;height:13px;
+  border:2px solid rgba(255,255,255,.2);
+  border-top-color:#fff;border-radius:50%;
+  animation:spin .65s linear infinite;vertical-align:middle;margin-right:6px;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.toast{
+  position:fixed;bottom:24px;left:50%;
+  transform:translateX(-50%) translateY(16px);
+  background:var(--surface);color:var(--text);
+  border:1px solid var(--border);
+  padding:10px 20px;border-radius:999px;
+  font-size:.78rem;z-index:9999;
+  pointer-events:none;opacity:0;
+  transition:opacity .25s,transform .25s;
+  white-space:nowrap;box-shadow:var(--shadow);
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.ok::before{content:'✓  '}
+.toast.err::before{content:'✕  ';color:var(--coral)}
+
+/* ═══════════════════════════════════════════════
+   MOBILE
+═══════════════════════════════════════════════ */
+@media(max-width:520px){
+  .logo{font-size:1.1rem}
+  .search-wrap{max-width:none;flex:1}
+  .hide-mobile{display:none!important}
+  .modal{max-width:100%;border-radius:var(--radius) var(--radius) 0 0}
+  .overlay{align-items:flex-end;padding:0}
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════════ NAV ═══════════════ -->
+<nav>
+  <span class="logo">Map<em>Notes</em></span>
+
+  <!-- Search -->
+  <div class="search-wrap" id="searchWrap">
+    <div class="search-inner">
+      <svg viewBox="0 0 24 24"><path d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+      <input type="text" id="searchInput" placeholder="Search any place…" autocomplete="off" spellcheck="false">
+      <button class="search-clear" id="searchClear" onclick="clearSearch()">✕</button>
+      <button class="search-go" id="searchGo" onclick="doSearch()">Go</button>
+    </div>
+    <div class="search-dropdown" id="searchDropdown"></div>
+  </div>
+
+  <!-- Auth / User -->
+  <div class="nav-right">
+    <!-- Logged-out -->
+    <div id="navGuest">
+      <button class="btn-ghost hide-mobile" onclick="openModal('authModal')">Sign in</button>
+      <button class="btn-coral" onclick="openModal('authModal')">Join</button>
+    </div>
+    <!-- Logged-in -->
+    <div id="navUser" style="display:none" class="user-menu">
+      <div class="avatar-btn" onclick="toggleUserMenu()">
+        <img id="navAvatar" src="assets/default-avatar.svg" alt="avatar">
+      </div>
+      <div class="user-dropdown" id="userDropdown">
+        <div class="u-info">
+          <div class="u-name" id="ddUsername">—</div>
+          <div class="u-email" id="ddEmail">—</div>
+        </div>
+        <button class="u-item" onclick="openAvatarModal()">🖼️ Change avatar</button>
+        <button class="u-item danger" onclick="doLogout()">↩ Sign out</button>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<!-- ═══════════════ MAP ═══════════════ -->
+<div id="map"></div>
+<div class="map-hint" id="mapHint">📍 Click anywhere on the map to drop a note</div>
+
+<!-- ═══════════════ TOAST ═══════════════ -->
+<div class="toast" id="toast"></div>
+
+<!-- ═══════════════════════════════════════════
+     AUTH MODAL (Login + Register tabs)
+═══════════════════════════════════════════ -->
+<div class="overlay" id="authModal">
+  <div class="modal sm">
+    <div class="modal-head">
+      <div>
+        <h2>Welcome back</h2>
+        <div class="sub">Sign in or create an account to drop notes</div>
+      </div>
+      <button class="modal-close" onclick="closeModal('authModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <!-- Tabs -->
+      <div class="tabs" style="margin:-20px -20px 4px">
+        <button class="tab active" id="tabLogin" onclick="switchAuthTab('login')">Sign In</button>
+        <button class="tab" id="tabRegister" onclick="switchAuthTab('register')">Register</button>
+      </div>
+
+      <!-- Login form -->
+      <div id="formLogin">
+        <div class="field">
+          <label>Email</label>
+          <input type="email" id="lEmail" placeholder="you@example.com" autocomplete="email">
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input type="password" id="lPass" placeholder="••••••••" autocomplete="current-password">
+          <span class="field-error" id="lError"></span>
+        </div>
+        <button class="btn btn-primary" id="lBtn" onclick="doLogin()">Sign In</button>
+      </div>
+
+      <!-- Register form -->
+      <div id="formRegister" style="display:none">
+        <div class="field">
+          <label>Email</label>
+          <input type="email" id="rEmail" placeholder="you@example.com" autocomplete="email">
+        </div>
+        <div class="field">
+          <label>Username</label>
+          <input type="text" id="rUser" placeholder="coolexplorer" maxlength="50" autocomplete="username">
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input type="password" id="rPass" placeholder="Min 6 characters" autocomplete="new-password">
+          <span class="field-error" id="rError"></span>
+        </div>
+        <!-- Optional avatar -->
+        <div class="field">
+          <label>Profile photo <span style="font-weight:400;text-transform:none;letter-spacing:0;font-size:.7rem">(optional)</span></label>
+          <div class="avatar-upload-wrap">
+            <img class="avatar-preview" id="regAvatarPreview" src="assets/default-avatar.svg" alt="">
+            <label class="avatar-upload-btn" for="regAvatarFile">📷 Choose photo</label>
+            <input type="file" id="regAvatarFile" accept="image/*" onchange="previewRegAvatar(this)">
+          </div>
+        </div>
+        <button class="btn btn-primary" id="rBtn" onclick="doRegister()">Create Account</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     ADD NOTE MODAL
+═══════════════════════════════════════════ -->
+<div class="overlay" id="noteModal">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <h2>📌 Drop a Note</h2>
+        <div class="sub"><span class="coords-badge" id="noteCoordsDisplay"></span></div>
+      </div>
+      <button class="modal-close" onclick="closeModal('noteModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <!-- Note text -->
+      <div class="field">
+        <label>Your note <span style="font-weight:400;text-transform:none;letter-spacing:0">(max 60 words)</span></label>
+        <textarea id="noteText" placeholder="What's special about this place?" oninput="updateWordCount()"></textarea>
+        <div class="word-count" id="wordCountDisplay">0 / 60 words</div>
+        <span class="field-error" id="noteTextError"></span>
+      </div>
+
+      <!-- Song panel -->
+      <div class="field">
+        <label>🎵 Song</label>
+        <!-- Tabs -->
+        <div class="song-tabs">
+          <button class="song-tab active" onclick="switchSongTab('search')">Search YouTube</button>
+          <button class="song-tab" onclick="switchSongTab('url')">Paste URL</button>
+        </div>
+
+        <!-- Song search -->
+        <div id="songSearchPanel">
+          <div class="song-search-bar">
+            <input type="text" id="songQuery" placeholder="Search for a song…">
+            <button onclick="searchSongs()">Search</button>
+          </div>
+          <div id="songResults" style="display:none" class="song-results"></div>
+        </div>
+
+        <!-- URL panel -->
+        <div id="songUrlPanel" style="display:none">
+          <input type="text" id="songUrlInput" placeholder="https://example.com/song.mp3 or YouTube URL" style="width:100%;padding:10px 14px;background:var(--surface2);border:1.5px solid var(--border);border-radius:10px;font-family:'DM Sans',sans-serif;font-size:.82rem;color:var(--text);outline:none;transition:border-color .2s" onfocus="this.style.borderColor='var(--coral)'" onblur="this.style.borderColor='var(--border)'">
+        </div>
+
+        <!-- Selected song preview -->
+        <div id="selectedSongPreview" style="display:none" class="selected-song-preview">
+          <img id="selectedSongThumb" src="" alt="">
+          <div class="selected-song-text">
+            <div class="selected-song-name" id="selectedSongName"></div>
+            <div class="selected-song-sub">Selected song</div>
+          </div>
+          <button class="selected-song-remove" onclick="clearSelectedSong()" title="Remove">✕</button>
+        </div>
+        <span class="field-error" id="songError"></span>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-outline" onclick="closeModal('noteModal')">Cancel</button>
+        <button class="btn btn-primary" id="submitNoteBtn" onclick="submitNote()">Drop it! 🎵</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     AVATAR CHANGE MODAL
+═══════════════════════════════════════════ -->
+<div class="overlay" id="avatarModal">
+  <div class="modal sm">
+    <div class="modal-head">
+      <div><h2>🖼️ Change Avatar</h2></div>
+      <button class="modal-close" onclick="closeModal('avatarModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="avatar-upload-wrap" style="justify-content:center;flex-direction:column;align-items:center;gap:16px">
+        <img class="avatar-preview" id="avatarModalPreview" src="assets/default-avatar.svg" style="width:100px;height:100px">
+        <label class="avatar-upload-btn" for="avatarFileInput">📷 Choose new photo</label>
+        <input type="file" id="avatarFileInput" accept="image/*" onchange="previewNewAvatar(this)">
+      </div>
+      <button class="btn btn-primary" id="saveAvatarBtn" onclick="saveAvatar()" disabled>Save Avatar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Scripts -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+'use strict';
+// ═══════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════
+const API = 'api.php?action=';
+let currentUser  = null;
+let map          = null;
+let clusterGroup = null;
+let searchMarker = null;
+let pendingLat   = null;
+let pendingLng   = null;
+let selectedSong = null; // {url, title, thumb, embed_url}
+let activeAudio  = null; // currently playing YouTube iframe or audio element
+let searchDebounceTimer = null;
+let searchResultsData   = [];
+let searchActiveIndex   = -1;
+let avatarFileToUpload  = null;
+
+// ═══════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════
+(async () => {
+  initMap();
+  await checkSession();
+  loadNotes();
+  initSearchBar();
+  setInterval(loadNotes, 45000);
+})();
+
+// ═══════════════════════════════════════════════
+//  SESSION
+// ═══════════════════════════════════════════════
+async function checkSession() {
+  try {
+    const res  = await apiFetch('auth/me');
+    const data = await res.json();
+    if (data.success && data.user) setUser(data.user);
+  } catch {}
+}
+
+function setUser(u) {
+  currentUser = u;
+  document.getElementById('navGuest').style.display  = 'none';
+  document.getElementById('navUser').style.display   = 'flex';
+  document.getElementById('navAvatar').src  = u.avatar_url;
+  document.getElementById('ddUsername').textContent  = u.username;
+  document.getElementById('ddEmail').textContent     = u.email;
+  document.getElementById('avatarModalPreview').src  = u.avatar_url;
+}
+
+function clearUser() {
+  currentUser = null;
+  document.getElementById('navGuest').style.display = 'flex';
+  document.getElementById('navUser').style.display  = 'none';
+}
+
+// ═══════════════════════════════════════════════
+//  AUTH
+// ═══════════════════════════════════════════════
+function switchAuthTab(tab) {
+  const isLogin = tab === 'login';
+  document.getElementById('tabLogin').classList.toggle('active', isLogin);
+  document.getElementById('tabRegister').classList.toggle('active', !isLogin);
+  document.getElementById('formLogin').style.display    = isLogin ? 'contents' : 'none';
+  document.getElementById('formRegister').style.display = isLogin ? 'none' : 'contents';
+}
+
+async function doLogin() {
+  const email = document.getElementById('lEmail').value.trim();
+  const pass  = document.getElementById('lPass').value;
+  const btn   = document.getElementById('lBtn');
+  const err   = document.getElementById('lError');
+  err.classList.remove('show');
+
+  if (!email || !pass) { showFieldError('lError', 'Please fill in all fields.'); return; }
+
+  setBtnLoading(btn, true, 'Signing in…');
+  try {
+    const data = await apiPost('auth/login', { email, password: pass });
+    if (data.success) {
+      setUser(data.user);
+      closeModal('authModal');
+      toast('Welcome back, ' + data.user.username + '! 👋', 'ok');
+    } else {
+      showFieldError('lError', data.error);
+    }
+  } catch { showFieldError('lError', 'Network error. Try again.'); }
+  setBtnLoading(btn, false, 'Sign In');
+}
+
+async function doRegister() {
+  const email = document.getElementById('rEmail').value.trim();
+  const user  = document.getElementById('rUser').value.trim();
+  const pass  = document.getElementById('rPass').value;
+  const btn   = document.getElementById('rBtn');
+  document.getElementById('rError').classList.remove('show');
+
+  if (!email || !user || !pass) { showFieldError('rError', 'Please fill in all fields.'); return; }
+  if (pass.length < 6)          { showFieldError('rError', 'Password must be 6+ characters.'); return; }
+
+  setBtnLoading(btn, true, 'Creating account…');
+  try {
+    const data = await apiPost('auth/register', { email, username: user, password: pass });
+    if (data.success) {
+      setUser(data.user);
+      closeModal('authModal');
+      toast('Account created! Welcome, ' + data.user.username + ' 🎉', 'ok');
+      // Upload avatar if selected
+      if (avatarFileToUpload) await uploadAvatar(avatarFileToUpload);
+    } else {
+      showFieldError('rError', data.error);
+    }
+  } catch { showFieldError('rError', 'Network error. Try again.'); }
+  setBtnLoading(btn, false, 'Create Account');
+}
+
+async function doLogout() {
+  toggleUserMenu(false);
+  await apiFetch('auth/logout');
+  clearUser();
+  toast('Signed out.', 'ok');
+}
+
+// ═══════════════════════════════════════════════
+//  MAP
+// ═══════════════════════════════════════════════
+function initMap() {
+  map = L.map('map', { zoomControl: true, preferCanvas: true }).setView([20, 0], 2);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19
+  }).addTo(map);
+
+  clusterGroup = L.markerClusterGroup({
+    showCoverageOnHover: false,
+    maxClusterRadius: 50,
+    spiderfyOnMaxZoom: true,
+  });
+  map.addLayer(clusterGroup);
+
+  map.on('click', onMapClick);
+  // Close search dropdown on map pan/click
+  map.on('movestart', () => closeSearchDropdown());
+}
+
+function onMapClick(e) {
+  stopAudio();
+  if (searchMarker) { map.removeLayer(searchMarker); searchMarker = null; }
+  closeSearchDropdown();
+
+  if (!currentUser) {
+    openModal('authModal');
+    toast('Sign in to drop a note 📌', 'err');
+    return;
+  }
+
+  pendingLat = e.latlng.lat;
+  pendingLng = e.latlng.lng;
+
+  document.getElementById('noteCoordsDisplay').textContent =
+    pendingLat.toFixed(5) + ', ' + pendingLng.toFixed(5);
+  document.getElementById('noteText').value = '';
+  document.getElementById('wordCountDisplay').textContent = '0 / 60 words';
+  document.getElementById('wordCountDisplay').classList.remove('over');
+  clearSelectedSong();
+  clearErrors();
+  openModal('noteModal');
+  setTimeout(() => document.getElementById('noteText').focus(), 150);
+}
+
+// ═══════════════════════════════════════════════
+//  NOTES — LOAD & RENDER
+// ═══════════════════════════════════════════════
+async function loadNotes() {
+  try {
+    const data = await (await apiFetch('notes/list')).json();
+    if (!data.success) return;
+    clusterGroup.clearLayers();
+    data.notes.forEach(addNoteMarker);
+  } catch (e) { console.warn('Notes load error:', e); }
+}
+
+function makeAvatarIcon(avatarUrl) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="
+      width:40px;height:40px;border-radius:50%;
+      overflow:hidden;border:3px solid var(--coral,#ff5c3a);
+      box-shadow:0 3px 12px rgba(0,0,0,.5);
+      background:#111;cursor:pointer;
+      transition:transform .15s;
+    " onmouseover="this.style.transform='scale(1.12)'" onmouseout="this.style.transform=''"
+    ><img src="${escHtml(avatarUrl)}" style="width:100%;height:100%;object-fit:cover"
+          onerror="this.src='assets/default-avatar.svg'"></div>`,
+    iconSize: [40, 40],
+    iconAnchor: [20, 40],
+    popupAnchor: [0, -44],
+  });
+}
+
+function addNoteMarker(note) {
+  const icon   = makeAvatarIcon(note.avatar_url);
+  const marker = L.marker([note.latitude, note.longitude], { icon });
+
+  marker.on('click', () => {
+    stopAudio();
+    const popupHtml = buildPopup(note, 'Loading address…');
+    marker.bindPopup(popupHtml, { maxWidth: 300, minWidth: 260 }).openPopup();
+
+    // Start audio / embed
+    setTimeout(() => startNoteAudio(note), 400);
+
+    // Reverse geocode
+    reverseGeocode(note.latitude, note.longitude).then(addr => {
+      if (marker.getPopup()) {
+        marker.getPopup().setContent(buildPopup(note, addr));
+        setTimeout(() => startNoteAudio(note), 100);
+      }
+    });
+  });
+
+  marker.on('popupclose', () => stopAudio());
+  clusterGroup.addLayer(marker);
+}
+
+function buildPopup(note, addr) {
+  const uid    = currentUser ? currentUser.id : null;
+  const likeHtml = `<button class="pop-like ${note.liked_by_me ? 'liked' : ''}"
+      onclick="toggleLike(${note.id}, this)">
+    <span class="pop-like-heart">${note.liked_by_me ? '❤️' : '🤍'}</span>
+    <span class="like-count">${note.likes}</span>
+  </button>`;
+
+  const deleteHtml = (uid && String(uid) === String(note.user_id))
+    ? `<button class="pop-delete" onclick="deleteNote(${note.id}, this)">🗑 Delete</button>` : '';
+
+  // Song section
+  let songHtml = `<div class="pop-no-song">No song attached</div>`;
+  if (note.song_url) {
+    const isYT = note.song_url.includes('youtube.com') || note.song_url.includes('youtu.be');
+    const ytId = isYT ? extractYouTubeId(note.song_url) : null;
+
+    if (ytId) {
+      songHtml = `
+        ${note.song_title ? `<div class="pop-song-title">🎵 ${escHtml(note.song_title)}</div>` : ''}
+        <iframe class="pop-yt-frame" id="yt-${note.id}"
+          src="https://www.youtube.com/embed/${ytId}?autoplay=1&enablejsapi=1"
+          allow="autoplay; encrypted-media" allowfullscreen loading="lazy"></iframe>`;
+    } else {
+      songHtml = `
+        ${note.song_title ? `<div class="pop-song-title">🎵 ${escHtml(note.song_title)}</div>` : ''}
+        <audio class="pop-audio" id="audio-${note.id}" controls autoplay preload="none"
+          src="${escHtml(note.song_url)}"></audio>`;
+    }
+  }
+
+  return `<div class="pop">
+    <div class="pop-head">
+      <img class="pop-avatar" src="${escHtml(note.avatar_url)}"
+           onerror="this.src='assets/default-avatar.svg'" alt="">
+      <div>
+        <div class="pop-user">@${escHtml(note.username)}</div>
+        <div class="pop-addr">📍 ${escHtml(addr)}</div>
+      </div>
+    </div>
+    <div class="pop-note">${escHtml(note.note_text)}</div>
+    <div class="pop-song">
+      <div class="pop-song-label">Now Playing</div>
+      ${songHtml}
+    </div>
+    <div class="pop-actions">
+      ${likeHtml}
+      ${deleteHtml}
+    </div>
+  </div>`;
+}
+
+function startNoteAudio(note) {
+  if (!note.song_url) return;
+  const isYT = note.song_url.includes('youtube.com') || note.song_url.includes('youtu.be');
+  const ytId = isYT ? extractYouTubeId(note.song_url) : null;
+  if (!ytId) {
+    const audio = document.getElementById('audio-' + note.id);
+    if (audio) { audio.play().catch(() => {}); activeAudio = audio; }
+  }
+  // YT iframe auto-plays via autoplay param
+}
+
+function stopAudio() {
+  if (activeAudio) { activeAudio.pause(); activeAudio = null; }
+  // Stop all YT iframes by removing src
+  document.querySelectorAll('.pop-yt-frame').forEach(f => {
+    f.src = f.src; // reload stops playback
+  });
+}
+
+// ═══════════════════════════════════════════════
+//  ADD NOTE
+// ═══════════════════════════════════════════════
+function updateWordCount() {
+  const text  = document.getElementById('noteText').value.trim();
+  const words = text === '' ? 0 : text.split(/\s+/).length;
+  const el    = document.getElementById('wordCountDisplay');
+  el.textContent = `${words} / 60 words`;
+  el.classList.toggle('over', words > 60);
+}
+
+async function submitNote() {
+  const noteText = document.getElementById('noteText').value.trim();
+  const words    = noteText === '' ? 0 : noteText.split(/\s+/).length;
+  const btn      = document.getElementById('submitNoteBtn');
+  clearErrors();
+
+  if (!noteText)    { showFieldError('noteTextError', 'Note cannot be empty.'); return; }
+  if (words > 60)   { showFieldError('noteTextError', 'Note exceeds 60 words.'); return; }
+
+  // Song from URL tab
+  let songUrl   = selectedSong?.url  || '';
+  let songTitle = selectedSong?.title || '';
+  let songThumb = selectedSong?.thumb || '';
+
+  const urlInput = document.getElementById('songUrlInput').value.trim();
+  if (!selectedSong && urlInput) {
+    if (!/^https?:\/\/.+/.test(urlInput)) {
+      showFieldError('songError', 'Invalid URL.'); return;
+    }
+    songUrl = urlInput;
+  }
+
+  // Reverse geocode for address storage
+  const address = await reverseGeocode(pendingLat, pendingLng);
+
+  setBtnLoading(btn, true, 'Dropping note…');
+  try {
+    const data = await apiPost('notes/add', {
+      note_text:  noteText,
+      latitude:   pendingLat,
+      longitude:  pendingLng,
+      address,
+      song_url:   songUrl   || null,
+      song_title: songTitle || null,
+      song_thumb: songThumb || null,
+    });
+
+    if (data.success) {
+      closeModal('noteModal');
+      toast('Note dropped! 📍', 'ok');
+      addNoteMarker(data.note);
+    } else {
+      showFieldError('noteTextError', data.error);
+    }
+  } catch { showFieldError('noteTextError', 'Network error.'); }
+  setBtnLoading(btn, false, 'Drop it! 🎵');
+}
+
+async function deleteNote(noteId, btn) {
+  if (!confirm('Delete this note?')) return;
+  try {
+    const data = await apiPost('notes/delete', { note_id: noteId });
+    if (data.success) { loadNotes(); toast('Note deleted.', 'ok'); }
+    else toast(data.error || 'Error', 'err');
+  } catch { toast('Network error.', 'err'); }
+}
+
+// ═══════════════════════════════════════════════
+//  LIKES
+// ═══════════════════════════════════════════════
+async function toggleLike(noteId, btn) {
+  if (!currentUser) { openModal('authModal'); return; }
+  try {
+    const data = await apiPost('likes/toggle', { note_id: noteId });
+    if (data.success) {
+      btn.classList.toggle('liked', data.liked);
+      btn.querySelector('.pop-like-heart').textContent = data.liked ? '❤️' : '🤍';
+      btn.querySelector('.like-count').textContent = data.count;
+    }
+  } catch {}
+}
+
+// ═══════════════════════════════════════════════
+//  SONG SEARCH
+// ═══════════════════════════════════════════════
+function switchSongTab(tab) {
+  const isSrch = tab === 'search';
+  document.querySelectorAll('.song-tab').forEach((t,i) =>
+    t.classList.toggle('active', i === (isSrch ? 0 : 1)));
+  document.getElementById('songSearchPanel').style.display = isSrch ? 'flex' : 'none';
+  document.getElementById('songSearchPanel').style.flexDirection = 'column';
+  document.getElementById('songSearchPanel').style.gap = '8px';
+  document.getElementById('songUrlPanel').style.display = isSrch ? 'none' : 'block';
+}
+
+async function searchSongs() {
+  const q   = document.getElementById('songQuery').value.trim();
+  const box = document.getElementById('songResults');
+  if (!q) return;
+  box.style.display = 'block';
+  box.innerHTML = `<div class="s-loading"><span class="spin" style="border-top-color:var(--muted)"></span>Searching…</div>`;
+
+  try {
+    const res  = await fetch(API + 'songs/search&q=' + encodeURIComponent(q));
+    const data = await res.json();
+    if (!data.success) { box.innerHTML = `<div class="s-empty">${escHtml(data.error)}</div>`; return; }
+    renderSongResults(data.results);
+  } catch { box.innerHTML = `<div class="s-empty">Network error.</div>`; }
+}
+
+function renderSongResults(results) {
+  const box = document.getElementById('songResults');
+  if (!results.length) { box.innerHTML = `<div class="s-empty">No results found.</div>`; return; }
+  box.innerHTML = results.map((r, i) => `
+    <div class="song-item" onclick="selectSong(${i})" data-idx="${i}">
+      <img class="song-thumb" src="${escHtml(r.thumb)}" alt=""
+           onerror="this.style.display='none'">
+      <div class="song-info-text">
+        <div class="song-title">${escHtml(r.title)}</div>
+        <div class="song-channel">${escHtml(r.channel || '')}</div>
+      </div>
+      <span class="song-check" style="display:none">✓</span>
+    </div>
+  `).join('');
+  // Store results
+  window._songResults = results;
+}
+
+function selectSong(idx) {
+  const results = window._songResults || [];
+  const r = results[idx];
+  if (!r) return;
+  selectedSong = { url: r.url || r.embed_url, title: r.title, thumb: r.thumb, embed_url: r.embed_url };
+
+  // Show preview
+  document.getElementById('selectedSongThumb').src = r.thumb || '';
+  document.getElementById('selectedSongName').textContent = r.title;
+  document.getElementById('selectedSongPreview').style.display = 'flex';
+
+  // Highlight
+  document.querySelectorAll('.song-item').forEach((el, i) => {
+    el.classList.toggle('selected', i === idx);
+    el.querySelector('.song-check').style.display = i === idx ? 'block' : 'none';
+  });
+
+  document.getElementById('songError').classList.remove('show');
+}
+
+function clearSelectedSong() {
+  selectedSong = null;
+  document.getElementById('selectedSongPreview').style.display = 'none';
+  document.getElementById('songQuery').value = '';
+  document.getElementById('songResults').innerHTML = '';
+  document.getElementById('songResults').style.display = 'none';
+  document.getElementById('songUrlInput').value = '';
+}
+
+document.getElementById('songQuery').addEventListener('keydown', e => {
+  if (e.key === 'Enter') searchSongs();
+});
+
+// ═══════════════════════════════════════════════
+//  AVATAR UPLOAD
+// ═══════════════════════════════════════════════
+function previewRegAvatar(input) {
+  const file = input.files[0];
+  if (!file) return;
+  avatarFileToUpload = file;
+  const reader = new FileReader();
+  reader.onload = e => document.getElementById('regAvatarPreview').src = e.target.result;
+  reader.readAsDataURL(file);
+}
+
+function previewNewAvatar(input) {
+  const file = input.files[0];
+  if (!file) return;
+  avatarFileToUpload = file;
+  const reader = new FileReader();
+  reader.onload = e => document.getElementById('avatarModalPreview').src = e.target.result;
+  reader.readAsDataURL(file);
+  document.getElementById('saveAvatarBtn').disabled = false;
+}
+
+function openAvatarModal() {
+  toggleUserMenu(false);
+  document.getElementById('avatarModalPreview').src = currentUser?.avatar_url || 'assets/default-avatar.svg';
+  document.getElementById('saveAvatarBtn').disabled = true;
+  avatarFileToUpload = null;
+  openModal('avatarModal');
+}
+
+async function saveAvatar() {
+  if (!avatarFileToUpload) return;
+  await uploadAvatar(avatarFileToUpload);
+  closeModal('avatarModal');
+}
+
+async function uploadAvatar(file) {
+  const btn = document.getElementById('saveAvatarBtn');
+  if (btn) setBtnLoading(btn, true, 'Uploading…');
+  try {
+    const form = new FormData();
+    form.append('avatar', file);
+    const res  = await fetch(API + 'upload/avatar', { method: 'POST', body: form });
+    const data = await res.json();
+    if (data.success) {
+      const url = data.avatar_url;
+      document.getElementById('navAvatar').src = url;
+      if (currentUser) currentUser.avatar_url = url;
+      toast('Avatar updated! 🖼️', 'ok');
+      loadNotes(); // refresh markers
+    } else {
+      toast(data.error || 'Upload failed', 'err');
+    }
+  } catch { toast('Network error.', 'err'); }
+  if (btn) setBtnLoading(btn, false, 'Save Avatar');
+}
+
+// ═══════════════════════════════════════════════
+//  SEARCH BAR (Nominatim)
+// ═══════════════════════════════════════════════
+function initSearchBar() {
+  const input = document.getElementById('searchInput');
+
+  input.addEventListener('input', () => {
+    const val = input.value.trim();
+    document.getElementById('searchClear').classList.toggle('show', val.length > 0);
+    clearTimeout(searchDebounceTimer);
+    if (val.length < 2) { closeSearchDropdown(); return; }
+    searchDebounceTimer = setTimeout(() => fetchSearchSuggestions(val), 350);
+  });
+
+  input.addEventListener('keydown', e => {
+    const items = document.querySelectorAll('#searchDropdown .s-item');
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      searchActiveIndex = Math.min(searchActiveIndex + 1, items.length - 1);
+      items.forEach((el, i) => el.classList.toggle('hi', i === searchActiveIndex));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      searchActiveIndex = Math.max(searchActiveIndex - 1, 0);
+      items.forEach((el, i) => el.classList.toggle('hi', i === searchActiveIndex));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (searchActiveIndex >= 0 && searchResultsData[searchActiveIndex]) {
+        selectSearchResult(searchResultsData[searchActiveIndex]);
+      } else { doSearch(); }
+    } else if (e.key === 'Escape') {
+      closeSearchDropdown(); input.blur();
+    }
+  });
+
+  document.addEventListener('click', e => {
+    if (!document.getElementById('searchWrap').contains(e.target)) closeSearchDropdown();
+  });
+}
+
+async function fetchSearchSuggestions(q) {
+  const dd = document.getElementById('searchDropdown');
+  dd.innerHTML = `<div class="s-loading"><span class="spin" style="border-top-color:var(--muted)"></span>Searching…</div>`;
+  dd.classList.add('open');
+  searchActiveIndex = -1;
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=6&addressdetails=1`;
+    const res = await fetch(url, { headers: { 'Accept-Language': 'en' } });
+    const results = await res.json();
+    searchResultsData = results;
+    renderSearchResults(results, q);
+  } catch {
+    dd.innerHTML = `<div class="s-empty">Search error. Try again.</div>`;
+  }
+}
+
+const placeIcons = {city:'🏙️',town:'🏘️',village:'🏡',country:'🌍',state:'🗺️',
+  county:'🏛️',district:'🏙️',park:'🌳',hospital:'🏥',airport:'✈️',
+  station:'🚉',beach:'🏖️',mountain:'⛰️',lake:'🏞️'};
+
+function renderSearchResults(results, q) {
+  const dd = document.getElementById('searchDropdown');
+  if (!results.length) {
+    dd.innerHTML = `<div class="s-empty">No results for "<strong>${escHtml(q)}</strong>"</div>`; return;
+  }
+  dd.innerHTML = results.map((r, i) => {
+    const name   = r.name || r.display_name.split(',')[0];
+    const detail = r.display_name.split(',').slice(1, 4).join(', ').trim();
+    const icon   = placeIcons[r.type] || placeIcons[r.class] || '📍';
+    return `<div class="s-item" onclick="selectSearchResult(searchResultsData[${i}])">
+      <span class="s-item-icon">${icon}</span>
+      <div>
+        <div class="s-item-name">${escHtml(name)}</div>
+        <div class="s-item-sub">${escHtml(detail)}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function selectSearchResult(r) {
+  const lat  = parseFloat(r.lat);
+  const lon  = parseFloat(r.lon);
+  const name = r.display_name.split(',').slice(0,3).join(', ');
+  const zoom = r.type === 'country' ? 5 : r.class === 'place' ? 11 : 15;
+
+  document.getElementById('searchInput').value = r.display_name.split(',')[0];
+  document.getElementById('searchClear').classList.add('show');
+  closeSearchDropdown();
+
+  map.flyTo([lat, lon], zoom, { duration: 1.1 });
+
+  if (searchMarker) map.removeLayer(searchMarker);
+  searchMarker = L.marker([lat, lon], {
+    icon: L.divIcon({
+      className: '', html: `<div class="search-pulse"></div>`,
+      iconSize: [20,20], iconAnchor: [10,10], popupAnchor: [0,-14]
+    }),
+    zIndexOffset: 600
+  }).addTo(map)
+    .bindPopup(`<div style="font-family:'DM Sans',sans-serif;font-size:.8rem;padding:4px 2px;color:var(--text)">
+      <strong>📍 ${escHtml(name)}</strong>
+      <div style="margin-top:5px;font-size:.68rem;color:var(--muted)">Click anywhere on the map to drop a note here</div>
+    </div>`, { maxWidth: 220 })
+    .openPopup();
+}
+
+async function doSearch() {
+  const q = document.getElementById('searchInput').value.trim();
+  if (!q) return;
+  const btn = document.getElementById('searchGo');
+  btn.disabled = true; btn.textContent = '…';
+  await fetchSearchSuggestions(q);
+  if (searchResultsData.length) selectSearchResult(searchResultsData[0]);
+  btn.disabled = false; btn.textContent = 'Go';
+}
+
+function clearSearch() {
+  document.getElementById('searchInput').value = '';
+  document.getElementById('searchClear').classList.remove('show');
+  closeSearchDropdown();
+  if (searchMarker) { map.removeLayer(searchMarker); searchMarker = null; }
+  document.getElementById('searchInput').focus();
+}
+
+function closeSearchDropdown() {
+  document.getElementById('searchDropdown').classList.remove('open');
+  searchActiveIndex = -1;
+}
+
+// ═══════════════════════════════════════════════
+//  GEOCODING
+// ═══════════════════════════════════════════════
+async function reverseGeocode(lat, lng) {
+  try {
+    const res  = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`,
+      { headers: { 'Accept-Language': 'en' } }
+    );
+    const data = await res.json();
+    return data.display_name
+      ? data.display_name.split(',').slice(0, 3).join(', ')
+      : `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  } catch {
+    return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  }
+}
+
+// ═══════════════════════════════════════════════
+//  MODAL HELPERS
+// ═══════════════════════════════════════════════
+function openModal(id) {
+  document.getElementById(id).classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+// Close on overlay click
+document.querySelectorAll('.overlay').forEach(el => {
+  el.addEventListener('click', e => {
+    if (e.target === el) closeModal(el.id);
+  });
+});
+
+// Keyboard: Enter to submit auth
+document.getElementById('lPass').addEventListener('keydown', e => { if (e.key==='Enter') doLogin(); });
+document.getElementById('rPass').addEventListener('keydown', e => { if (e.key==='Enter') doRegister(); });
+
+// ═══════════════════════════════════════════════
+//  USER MENU
+// ═══════════════════════════════════════════════
+function toggleUserMenu(forceClose) {
+  const dd = document.getElementById('userDropdown');
+  if (forceClose === false || dd.classList.contains('open')) {
+    dd.classList.remove('open');
+  } else {
+    dd.classList.add('open');
+  }
+}
+
+document.addEventListener('click', e => {
+  const menu = document.querySelector('.user-menu');
+  if (menu && !menu.contains(e.target)) {
+    document.getElementById('userDropdown')?.classList.remove('open');
+  }
+});
+
+// ═══════════════════════════════════════════════
+//  UTILS
+// ═══════════════════════════════════════════════
+async function apiFetch(action, opts = {}) {
+  return fetch(API + action, { credentials: 'same-origin', ...opts });
+}
+
+async function apiPost(action, body) {
+  const res = await fetch(API + action, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify(body),
+  });
+  return res.json();
+}
+
+function escHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function extractYouTubeId(url) {
+  const m = url.match(/(?:youtu\.be\/|v=|embed\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+function showFieldError(id, msg) {
+  const el = document.getElementById(id);
+  if (el) { el.textContent = msg; el.classList.add('show'); }
+}
+
+function clearErrors() {
+  document.querySelectorAll('.field-error').forEach(el => el.classList.remove('show'));
+}
+
+function setBtnLoading(btn, loading, label) {
+  btn.disabled = loading;
+  btn.innerHTML = loading ? `<span class="spin"></span>${label}` : label;
+}
+
+let toastTimer;
+function toast(msg, type = 'ok') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `toast ${type} show`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+</script>
+</body>
+</html>
